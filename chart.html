@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Live FHIR chart</title>
+<body style="font-family: system-ui, sans-serif; background: #f4f6f8; padding: 2rem;">
+  <main style="max-width: 560px; margin: auto; background: white; padding: 1.5rem; border-radius: 12px; border-top: 6px solid #7c3aed;">
+    <h1>Live FHIR chart</h1>
+    <p>Synthetic patients from the SMART Health IT sandbox</p>
+    <select id="picker"></select>
+    <div id="chart">Loading patients...</div>
+  </main>
+
+<script>
+const FHIR = "https://r4.smarthealthit.org";
+const SECTIONS = [
+  ["Problems", "Condition"],
+  ["Medications", "MedicationRequest"],
+];
+const picker = document.getElementById("picker");
+const chart = document.getElementById("chart");
+
+// Ask the server a question, get back a list of records
+async function search(query) {
+  const reply = await fetch(`${FHIR}/${query}`);
+  if (!reply.ok) throw new Error(`Server said ${reply.status}`);
+  const bundle = await reply.json();
+  return (bundle.entry || []).map(e => e.resource);
+}
+
+// Turn one record into one readable line
+function label(r) {
+  const concept = r.medicationCodeableConcept || r.code || {};
+  const name = concept.text || concept.coding?.[0]?.display || "Unnamed";
+  const status = r.clinicalStatus?.coding?.[0]?.code || r.status || "status unknown";
+  return `${name} (${status})`;
+}
+
+function add(tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  chart.append(el);
+}
+
+async function showPatient() {
+  const id = picker.value;
+  chart.textContent = "Loading chart...";
+  try {
+    // All sections load at the same time
+    const results = await Promise.all(
+      SECTIONS.map(([, type]) => search(`${type}?patient=${id}&_count=50`)));
+    if (id !== picker.value) return; // a newer patient was picked
+    chart.textContent = "";
+    SECTIONS.forEach(([title], i) => {
+      add("h3", title);
+      if (!results[i].length) add("p", "None recorded");
+      results[i].forEach(r => add("li", label(r)));
+    });
+  } catch (err) {
+    if (id === picker.value) chart.textContent = `Could not load this chart. ${err.message}`;
+  }
+}
+
+async function start() {
+  try {
+    const kids = await search("Patient?birthdate=ge2016-01-01&_sort=-birthdate&_count=30");
+    kids.forEach(p => {
+      const n = p.name[0];
+      picker.add(new Option(`${n.given[0]} ${n.family}, born ${p.birthDate}`, p.id));
+    });
+    picker.onchange = showPatient;
+    showPatient();
+  } catch (err) {
+    chart.textContent = `Could not reach the FHIR server. ${err.message}`;
+  }
+}
+start();
+</script>
+</body>
+</html>
