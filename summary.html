@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-visit summary</title>
+<body style="font-family: system-ui, sans-serif; background: #f4f6f8; padding: 1rem;">
+  <main style="max-width: 560px; margin: auto; background: white; padding: 1.5rem; border-radius: 12px; border-top: 6px solid #7c3aed;">
+    <h1>Pre-visit summary</h1>
+    <p>Synthetic patients. Written by Claude, check the sources.</p>
+    <select id="picker" style="max-width: 100%;"></select>
+    <button id="go" disabled>Summarize</button>
+    <div id="summary" style="margin-top: 1rem;">Loading patients...</div>
+  </main>
+
+<script>
+const FHIR = "https://r4.smarthealthit.org";
+const picker = document.getElementById("picker");
+const go = document.getElementById("go");
+const box = document.getElementById("summary");
+
+function add(parent, tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+
+// Ask OUR server, which holds the key and talks to Claude
+async function summarize() {
+  go.disabled = picker.disabled = true;
+  box.textContent = "Reading the chart...";
+  try {
+    const reply = await fetch(`/api/summary?patient=${picker.value}`);
+    const data = await reply.json();
+    if (!reply.ok) throw new Error(data.error);
+    box.textContent = "";
+    data.lines.forEach(line => {
+      const p = add(box, "p", line.text + " ");
+      line.sources.forEach((ref, i) => {
+        const link = add(p, "a", `[${i + 1}]`);
+        link.href = `${FHIR}/${ref}?_format=json`;
+        link.target = "_blank";
+        link.title = ref;
+        p.append(" ");
+      });
+      if (!line.sources.length) add(p, "em", "(no source)");
+      if (line.madeUp) add(p, "strong", `(${line.madeUp} source not in chart)`);
+    });
+  } catch (err) {
+    box.textContent = `Could not summarize. ${err.message}`;
+  }
+  go.disabled = picker.disabled = false;
+}
+
+async function start() {
+  try {
+    const reply = await fetch(`${FHIR}/Patient?birthdate=ge2016-01-01&_sort=-birthdate&_count=30`);
+    if (!reply.ok) throw new Error(`Server said ${reply.status}`);
+    const bundle = await reply.json();
+    (bundle.entry || []).forEach(({ resource: p }) => {
+      const n = p.name[0];
+      picker.add(new Option(`${n.given[0]} ${n.family}, born ${p.birthDate}`, p.id));
+    });
+    box.textContent = "Pick a patient, then press Summarize.";
+    go.disabled = false;
+    go.onclick = summarize;
+    picker.onchange = () => { box.textContent = "Press Summarize."; };
+  } catch (err) {
+    box.textContent = `Could not reach the FHIR server. ${err.message}`;
+  }
+}
+start();
+</script>
+</body>
+</html>
