@@ -10,6 +10,7 @@ const SECTIONS = [
   "Condition",
   "MedicationRequest",
   "AllergyIntolerance",
+  "Immunization",
 ];
 
 // The shape Claude must answer in: every line names its source records
